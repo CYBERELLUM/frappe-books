@@ -1,0 +1,145 @@
+# burn-books: Frappe Books accounting backend for burn.axiom-x.us (Cyberellum Finance).
+# No host ports. Public entry is the Cloudflare Tunnel (cloudflared service) -> frontend:8080.
+# .env (mode 600, never committed) supplies DB_ROOT_PASSWORD, ADMIN_PASSWORD, TUNNEL_TOKEN
+# from AWS Secrets Manager: ctl/burn-books/{mariadb-root,admin-password,tunnel-token}.
+name: burn-books
+
+x-app: &app
+  image: burn-books:latest
+  restart: unless-stopped
+  networks: [books]
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
+  environment:
+    FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+    FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+
+services:
+  configurator:
+    <<: *app
+    restart: "no"
+    entrypoint: [bash, -c]
+    command:
+      - >
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host db;
+        bench set-config -gp db_port 3306;
+        bench set-config -g redis_cache redis://redis-cache:6379;
+        bench set-config -g redis_queue redis://redis-queue:6379;
+        bench set-config -g redis_socketio redis://redis-queue:6379;
+        bench set-config -gp socketio_port 9000;
+    depends_on:
+      db: {condition: service_healthy}
+
+  create-site:
+    <<: *app
+    restart: "no"
+    profiles: [setup]
+    entrypoint: [bash, -c]
+    environment:
+      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+    command:
+      - >
+        wait-for-it -t 120 db:3306;
+        if [ -d sites/burn-books.axiom-x.us ]; then echo site exists; else
+        bench new-site burn-books.axiom-x.us --mariadb-user-host-login-scope='%'
+        --db-root-username=root --db-root-password="$$DB_ROOT_PASSWORD"
+        --admin-password="$$ADMIN_PASSWORD" --install-app frappe_books --set-default; fi;
+        bench --site burn-books.axiom-x.us set-config host_name https://burn-books.axiom-x.us;
+        bench --site burn-books.axiom-x.us migrate
+
+  backend:
+    <<: *app
+    mem_limit: 1536m
+    depends_on:
+      configurator: {condition: service_completed_successfully}
+
+  frontend:
+    <<: *app
+    command: [nginx-entrypoint.sh]
+    stop_signal: SIGQUIT
+    mem_limit: 256m
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: burn-books.axiom-x.us
+      UPSTREAM_REAL_IP_ADDRESS: 0.0.0.0/0
+      UPSTREAM_REAL_IP_HEADER: CF-Connecting-IP
+      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      PROXY_READ_TIMEOUT: 120
+      CLIENT_MAX_BODY_SIZE: 50m
+    depends_on: [backend, websocket]
+
+  websocket:
+    <<: *app
+    command: [node, /home/frappe/frappe-bench/apps/frappe/socketio.js]
+    mem_limit: 256m
+    depends_on:
+      configurator: {condition: service_completed_successfully}
+
+  queue:
+    <<: *app
+    command: [bench, worker, --queue, "long,default,short"]
+    mem_limit: 768m
+    depends_on:
+      configurator: {condition: service_completed_successfully}
+
+  scheduler:
+    <<: *app
+    command: [bench, schedule]
+    mem_limit: 256m
+    depends_on:
+      configurator: {condition: service_completed_successfully}
+
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    networks: [books]
+    mem_limit: 1g
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+      - --innodb-buffer-pool-size=256M
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+    volumes:
+      - db-data:/var/lib/mysql
+
+  redis-cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [books]
+    command: [redis-server, --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
+
+  redis-queue:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [books]
+    volumes:
+      - redis-queue-data:/data
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    networks: [books]
+    command: [tunnel, --no-autoupdate, run]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?}
+    depends_on: [frontend]
+
+volumes:
+  db-data:
+  redis-queue-data:
+  sites:
+  logs:
+
+networks:
+  books:

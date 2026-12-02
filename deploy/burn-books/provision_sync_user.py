@@ -11,13 +11,32 @@ import os
 import frappe
 
 SITE = "burn-books.axiom-x.us"
-ROLES = ["Books User"]
+READER_ROLE = "Books Finance Reader"
+ROLES = [READER_ROLE]
+# Read-only access to exactly what the finance dashboards query; no write, create or delete.
+READ_DOCTYPES = [
+	"Books GL Entry",
+	"Books Account",
+	"Books Sales Invoice",
+	"Books Purchase Invoice",
+	"Books Company",
+	"Books Accounting Settings",
+]
 
 cfg = json.loads(os.environ["SYNC_JSON"])
 frappe.init(site=SITE, sites_path=".")
 frappe.connect()
 frappe.set_user("Administrator")
 try:
+	from frappe.permissions import add_permission, update_permission_property
+
+	if not frappe.db.exists("Role", READER_ROLE):
+		frappe.get_doc({"doctype": "Role", "role_name": READER_ROLE, "desk_access": 0}).insert()
+	for doctype in READ_DOCTYPES:
+		if not frappe.db.exists("Custom DocPerm", {"parent": doctype, "role": READER_ROLE, "permlevel": 0}):
+			add_permission(doctype, READER_ROLE, 0)
+		for ptype, value in (("read", 1), ("report", 1), ("write", 0), ("create", 0), ("delete", 0)):
+			update_permission_property(doctype, READER_ROLE, 0, ptype, value)
 	email = cfg["user"]
 	if frappe.db.exists("User", email):
 		user = frappe.get_doc("User", email)

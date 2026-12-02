@@ -1,65 +1,30 @@
-"""Configure Books outgoing email (Amazon SES SMTP) and the owner account.
+"""Create the Books owner account and email them a set-password link via the Amazon SES API (HTTPS 443).
 
-Runs inside the backend container from the bench's sites directory:
+app-dev1 egress allows only 80/443, so SMTP (587) is not used. Runs inside the backend container
+from the bench's sites directory:
   SES_JSON='{"access_key_id":..,"secret_access_key":..,"region":..,"from":..}' OWNER=ceo@cyberellum.technology \
     python provision_email_owner.py
-SES_JSON comes from AWS Secrets Manager ctl/burn-books/ses-smtp (read on the host).
-The owner gets a set-password email; no password is created or seen by anyone else.
+SES_JSON comes from AWS Secrets Manager ctl/burn-books/ses-smtp (read on the host). The link is
+generated and sent on the host; nobody else sees it.
 """
 
-import base64
-import hashlib
-import hmac
 import json
 import os
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
+import boto3
 import frappe
 
 SITE = "burn-books.axiom-x.us"
 OWNER_ROLES = ["System Manager", "Books Manager"]
 
-
-def ses_smtp_password(secret: str, region: str) -> str:
-	"""AWS SES SMTP password derived from an IAM secret access key (SigV4, version 4)."""
-
-	def sign(key: bytes, msg: str) -> bytes:
-		return hmac.new(key, msg.encode(), hashlib.sha256).digest()
-
-	sig = sign(("AWS4" + secret).encode(), "11111111")
-	for part in (region, "ses", "aws4_request", "SendRawEmail"):
-		sig = sign(sig, part)
-	return base64.b64encode(bytes([0x04]) + sig).decode()
-
-
-ses = json.loads(os.environ["SES_JSON"])
+ses_cfg = json.loads(os.environ["SES_JSON"])
 owner = os.environ["OWNER"]
 frappe.init(site=SITE, sites_path=".")
 frappe.connect()
 frappe.set_user("Administrator")
 try:
-	name = "Burn Books"
-	acct = frappe.get_doc("Email Account", name) if frappe.db.exists("Email Account", name) else frappe.new_doc("Email Account")
-	acct.update(
-		{
-			"email_account_name": name,
-			"email_id": ses["from"],
-			"service": "",
-			"enable_outgoing": 1,
-			"default_outgoing": 1,
-			"enable_incoming": 0,
-			"smtp_server": f"email-smtp.{ses['region']}.amazonaws.com",
-			"smtp_port": 587,
-			"use_tls": 1,
-			"login_id_is_different": 1,
-			"login_id": ses["access_key_id"],
-			"password": ses_smtp_password(ses["secret_access_key"], ses["region"]),
-			"always_use_account_email_id_as_sender": 1,
-			"always_use_account_name_as_sender_name": 1,
-		}
-	)
-	acct.flags.ignore_validate = False
-	acct.save() if not acct.is_new() else acct.insert()
-
 	if frappe.db.exists("User", owner):
 		user = frappe.get_doc("User", owner)
 	else:
@@ -72,9 +37,38 @@ try:
 		if role not in existing:
 			user.append("roles", {"role": role})
 	user.save()
+	link = user.reset_password(send_email=False)
 	frappe.db.commit()
-	user.send_welcome_mail_to_user()
-	frappe.db.commit()
-	print("email account ready; set-password email sent to", owner)
+
+	msg = MIMEMultipart("alternative")
+	msg["Subject"] = "Your Burn Books login — set your password"
+	msg["From"] = f"Burn Books <{ses_cfg['from']}>"
+	msg["To"] = owner
+	text = (
+		"Your Burn Books accounting system is ready.\n\n"
+		f"1. Set your password: {link}\n"
+		"2. Sign in at https://burn-books.axiom-x.us/books\n"
+		"3. Finish the one-time setup (company, bank, fiscal year).\n\n"
+		"Figures then appear in Cyberellum Finance (burn.axiom-x.us) within 6 hours."
+	)
+	html = (
+		"<p>Your Burn Books accounting system is ready.</p>"
+		f'<p><a href="{link}" style="background:#1f3b2d;color:#fff;padding:10px 16px;border-radius:6px;'
+		'text-decoration:none">Set your password</a></p>'
+		'<ol><li>Set your password with the button above.</li>'
+		'<li>Sign in at <a href="https://burn-books.axiom-x.us/books">burn-books.axiom-x.us/books</a>.</li>'
+		"<li>Finish the one-time setup: company, bank, fiscal year.</li></ol>"
+		"<p>Figures then appear in Cyberellum Finance (burn.axiom-x.us) within 6 hours.</p>"
+	)
+	msg.attach(MIMEText(text, "plain"))
+	msg.attach(MIMEText(html, "html"))
+	ses = boto3.client(
+		"ses",
+		region_name=ses_cfg["region"],
+		aws_access_key_id=ses_cfg["access_key_id"],
+		aws_secret_access_key=ses_cfg["secret_access_key"],
+	)
+	res = ses.send_raw_email(Source=ses_cfg["from"], Destinations=[owner], RawMessage={"Data": msg.as_string()})
+	print("owner ready; set-password email sent to", owner, "ses message", res["MessageId"][:12])
 finally:
 	frappe.destroy()

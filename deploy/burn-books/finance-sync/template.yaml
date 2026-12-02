@@ -83,7 +83,7 @@ Resources:
               return j.message;};
             const s=await call("frappe.client.get_value",{doctype:"Books Accounting Settings",fieldname:"setup_complete"});
             const setup=!!(s&&Number(s.setup_complete));
-            const cur=await call("frappe.client.get_value",{doctype:"System Settings",fieldname:"currency"});
+            const cur=setup?await call("frappe.client.get_value",{doctype:"Books Company",fieldname:"default_currency",filters:"{}"}):null;
             let pnl=null,cash=null,top=[],sales=null,purchases=null,bal=null;
             if(setup){
               [pnl,cash,top,sales,purchases,bal]=await Promise.all([
@@ -95,7 +95,7 @@ Resources:
                 call("frappe_books.reports.financial_statements.get_account_balances")]);}
             const inv=x=>x&&{paid:x.paid,unpaid:x.unpaid,paid_count:x.paid_count,unpaid_count:x.unpaid_count};
             const body=JSON.stringify({source:"frappe-books",site:SITE,captured_at:new Date().toISOString(),period:PERIOD,
-              setup_complete:setup,currency:(cur&&cur.currency)||null,profit_and_loss:pnl,cashflow:cash,top_expenses:top||[],
+              setup_complete:setup,currency:(cur&&cur.default_currency)||null,profit_and_loss:pnl,cashflow:cash,top_expenses:top||[],
               invoices:{sales:inv(sales),purchases:inv(purchases)},account_balances:bal,errors:errors.slice(0,50)});
             const ts=Math.floor(Date.now()/1000).toString();
             const dig=crypto.createHash("sha256").update(ts+"."+body).digest();

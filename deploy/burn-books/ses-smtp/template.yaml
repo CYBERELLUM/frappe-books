@@ -1,0 +1,34 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: burn-books outbound email - SES SMTP identity that can only send as books@cyberellum.technology; key stored straight into Secrets Manager
+Parameters:
+  FromAddress:
+    Type: String
+    Default: books@cyberellum.technology
+Resources:
+  User:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: burn-books-ses-smtp
+      Policies:
+        - PolicyName: send-as-books-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ses:SendRawEmail
+                Resource: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/cyberellum.technology
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: !Ref FromAddress
+      Tags: [{ Key: app, Value: burn-books }]
+  Key:
+    Type: AWS::IAM::AccessKey
+    Properties:
+      UserName: !Ref User
+  Secret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: ctl/burn-books/ses-smtp
+      Description: SES SMTP access key for burn-books outbound email (derive SMTP password on host)
+      SecretString: !Sub '{"access_key_id":"${Key}","secret_access_key":"${Key.SecretAccessKey}","region":"${AWS::Region}","from":"${FromAddress}"}'
+      Tags: [{ Key: app, Value: burn-books }, { Key: serves, Value: burn.axiom-x.us }]

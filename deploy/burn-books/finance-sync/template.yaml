@@ -1,0 +1,122 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: cyberellum-finance books-sync - signed Frappe Books snapshots (burn-books.axiom-x.us) to Cyberellum Finance (burn.axiom-x.us, Lovable bc4fb04d)
+Parameters:
+  IngestUrl:
+    Type: String
+    Default: https://burn.axiom-x.us/api/ingest/books
+  BooksUrl:
+    Type: String
+    Default: https://burn-books.axiom-x.us
+  SignerKeyArn:
+    Type: String
+    Default: arn:aws:kms:us-east-1:962795992372:key/01ee2e68-7150-462a-9b2c-916bbbb00bc9
+  ApiSecretId:
+    Type: String
+    Default: ctl/burn-books/finance-sync-api
+  Schedule:
+    Type: String
+    Default: rate(6 hours)
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cyberellum-finance-books-sync
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: books-read-and-sign
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${ApiSecretId}-*
+              - Effect: Allow
+                Action: kms:Sign
+                Resource: !Ref SignerKeyArn
+      Tags: [{ Key: app, Value: cyberellum-finance }, { Key: serves, Value: burn.axiom-x.us }]
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/cyberellum-finance-books-sync
+      RetentionInDays: 30
+  Fn:
+    Type: AWS::Lambda::Function
+    DependsOn: Logs
+    Properties:
+      FunctionName: cyberellum-finance-books-sync
+      Runtime: nodejs20.x
+      Handler: index.handler
+      Timeout: 60
+      MemorySize: 256
+      Architectures: [arm64]
+      Role: !GetAtt Role.Arn
+      Environment:
+        Variables:
+          INGEST_URL: !Ref IngestUrl
+          BOOKS_URL: !Ref BooksUrl
+          KEY_ARN: !Ref SignerKeyArn
+          API_SECRET_ID: !Ref ApiSecretId
+      Tags: [{ Key: app, Value: cyberellum-finance }, { Key: serves, Value: burn.axiom-x.us }]
+      Code:
+        ZipFile: |
+          const {KMSClient:K,SignCommand:S}=require("@aws-sdk/client-kms");
+          const {SecretsManagerClient:M,GetSecretValueCommand:G}=require("@aws-sdk/client-secrets-manager");
+          const crypto=require("crypto");
+          const kms=new K({}),sm=new M({});
+          const PERIOD="This Year",SITE="burn-books.axiom-x.us";
+          exports.handler=async()=>{
+            const c=JSON.parse((await sm.send(new G({SecretId:process.env.API_SECRET_ID}))).SecretString);
+            const auth="token "+c.api_key+":"+c.api_secret,errors=[];
+            const call=async(method,params={})=>{
+              const u=new URL(process.env.BOOKS_URL+"/api/method/"+method);
+              for(const[k,v]of Object.entries(params))u.searchParams.set(k,v);
+              const r=await fetch(u,{headers:{Authorization:auth,Accept:"application/json"}});
+              const j=await r.json().catch(()=>({}));
+              if(!r.ok){errors.push(method+": "+(j.exc_type||r.status));return null;}
+              return j.message;};
+            const s=await call("frappe.client.get_value",{doctype:"Books Accounting Settings",fieldname:"setup_complete"});
+            const setup=!!(s&&Number(s.setup_complete));
+            const cur=await call("frappe.client.get_value",{doctype:"System Settings",fieldname:"currency"});
+            let pnl=null,cash=null,top=[],sales=null,purchases=null,bal=null;
+            if(setup){
+              [pnl,cash,top,sales,purchases,bal]=await Promise.all([
+                call("frappe_books.reports.dashboard.get_profit_and_loss",{period:PERIOD}),
+                call("frappe_books.reports.dashboard.get_cashflow",{period:PERIOD}),
+                call("frappe_books.reports.dashboard.get_top_expenses",{period:PERIOD}),
+                call("frappe_books.reports.dashboard.get_invoice_summary",{doctype:"Books Sales Invoice",period:PERIOD}),
+                call("frappe_books.reports.dashboard.get_invoice_summary",{doctype:"Books Purchase Invoice",period:PERIOD}),
+                call("frappe_books.reports.financial_statements.get_account_balances")]);}
+            const inv=x=>x&&{paid:x.paid,unpaid:x.unpaid,paid_count:x.paid_count,unpaid_count:x.unpaid_count};
+            const body=JSON.stringify({source:"frappe-books",site:SITE,captured_at:new Date().toISOString(),period:PERIOD,
+              setup_complete:setup,currency:(cur&&cur.currency)||null,profit_and_loss:pnl,cashflow:cash,top_expenses:top||[],
+              invoices:{sales:inv(sales),purchases:inv(purchases)},account_balances:bal,errors:errors.slice(0,50)});
+            const ts=Math.floor(Date.now()/1000).toString();
+            const dig=crypto.createHash("sha256").update(ts+"."+body).digest();
+            const sig=await kms.send(new S({KeyId:process.env.KEY_ARN,Message:dig,MessageType:"DIGEST",SigningAlgorithm:"ECDSA_SHA_256"}));
+            const res=await fetch(process.env.INGEST_URL,{method:"POST",headers:{"content-type":"application/json","x-ctl-timestamp":ts,"x-ctl-signature":Buffer.from(sig.Signature).toString("base64")},body});
+            const txt=await res.text();console.log("ingest",res.status,txt.slice(0,200),"errors",errors.length);
+            if(!res.ok)throw new Error("ingest "+res.status);
+            return {status:res.status,setup_complete:setup,errors};};
+  Rule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: cyberellum-finance-books-sync-schedule
+      ScheduleExpression: !Ref Schedule
+      State: ENABLED
+      Targets: [{ Arn: !GetAtt Fn.Arn, Id: fn }]
+  Perm:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Fn
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt Rule.Arn
+Outputs:
+  FunctionName: { Value: !Ref Fn }

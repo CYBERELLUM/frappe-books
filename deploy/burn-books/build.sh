@@ -11,7 +11,11 @@ if ! docker buildx version >/dev/null 2>&1; then
   curl -fsSL "https://github.com/docker/buildx/releases/download/$BX/buildx-$BX.linux-$ARCH" -o /usr/local/lib/docker/cli-plugins/docker-buildx
   chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
 fi
-docker compose version >/dev/null
+if ! docker compose version >/dev/null 2>&1; then
+  CV=v2.32.4; mkdir -p /usr/local/lib/docker/cli-plugins
+  curl -fsSL "https://github.com/docker/compose/releases/download/$CV/docker-compose-linux-$(uname -m)" -o /usr/local/lib/docker/cli-plugins/docker-compose
+  chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+fi
 [ -d "$WORK/.git" ] || git clone https://github.com/frappe/frappe_docker "$WORK"
 git -C "$WORK" fetch -q origin && git -C "$WORK" checkout -q "$FD_REF"
 BOOKS_SHA="$(git ls-remote https://github.com/CYBERELLUM/frappe-books refs/heads/develop | cut -c1-12)"

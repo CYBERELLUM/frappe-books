@@ -4,6 +4,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FD_REF="${FD_REF:-27a8dcc}"   # pinned frappe_docker commit
 WORK=/opt/burn-books/src/frappe_docker
+# BuildKit secrets need the buildx plugin; install it if the host lacks it.
+if ! docker buildx version >/dev/null 2>&1; then
+  BX=v0.19.3; ARCH="$(dpkg --print-architecture)"
+  mkdir -p /usr/local/lib/docker/cli-plugins
+  curl -fsSL "https://github.com/docker/buildx/releases/download/$BX/buildx-$BX.linux-$ARCH" -o /usr/local/lib/docker/cli-plugins/docker-buildx
+  chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
+fi
+docker compose version >/dev/null
 [ -d "$WORK/.git" ] || git clone https://github.com/frappe/frappe_docker "$WORK"
 git -C "$WORK" fetch -q origin && git -C "$WORK" checkout -q "$FD_REF"
 BOOKS_SHA="$(git ls-remote https://github.com/CYBERELLUM/frappe-books refs/heads/develop | cut -c1-12)"

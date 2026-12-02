@@ -37,7 +37,7 @@ try:
 		if role not in existing:
 			user.append("roles", {"role": role})
 	user.save()
-	link = user.reset_password(send_email=False)
+	link = user._reset_password(send_email=False)
 	frappe.db.commit()
 
 	msg = MIMEMultipart("alternative")

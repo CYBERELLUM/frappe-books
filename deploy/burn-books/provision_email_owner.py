@@ -37,6 +37,8 @@ try:
 		if role not in existing:
 			user.append("roles", {"role": role})
 	user.save()
+	# Owner may open the email hours later; keep the set-password link valid for 24 h.
+	frappe.db.set_single_value("System Settings", "reset_password_link_expiry_duration", 86400)
 	link = user._reset_password(send_email=False)
 	frappe.db.commit()
 

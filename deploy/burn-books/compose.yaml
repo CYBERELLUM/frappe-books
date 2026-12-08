@@ -1,4 +1,6 @@
-# burn-books: Frappe Books accounting backend for burn.axiom-x.us (Cyberellum Finance).
+# burn-books: Burn Books accounting. burn-books.axiom-x.us is Cyberellum's own books (feeding
+# burn.axiom-x.us); each customer company is its own site, <slug>-books.axiom-x.us
+# (provision_tenant.sh).
 # No host ports. Public entry is the Cloudflare Tunnel (cloudflared service) -> frontend:8080.
 # .env (mode 600, never committed) supplies DB_ROOT_PASSWORD, ADMIN_PASSWORD, TUNNEL_TOKEN
 # from AWS Secrets Manager: ctl/burn-books/{mariadb-root,admin-password,tunnel-token}.
@@ -64,7 +66,8 @@ services:
     environment:
       BACKEND: backend:8000
       SOCKETIO: websocket:9000
-      FRAPPE_SITE_NAME_HEADER: burn-books.axiom-x.us
+      # One site per customer company: nginx picks the site from the Host the tunnel forwards.
+      FRAPPE_SITE_NAME_HEADER: $$host
       UPSTREAM_REAL_IP_ADDRESS: 0.0.0.0/0
       UPSTREAM_REAL_IP_HEADER: CF-Connecting-IP
       UPSTREAM_REAL_IP_RECURSIVE: "off"

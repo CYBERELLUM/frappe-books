@@ -495,6 +495,12 @@ function getCompleteSidebar(): SidebarConfig {
           schemaName: 'NumberSeries',
         },
         {
+          label: t`Migrate from QuickBooks & more`,
+          name: 'migrate',
+          icon: 'lucide-arrow-right-left',
+          route: '/migrate',
+        },
+        {
           label: t`Import Wizard`,
           name: 'import-wizard',
           icon: 'lucide-upload',

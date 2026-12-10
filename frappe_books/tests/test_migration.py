@@ -12,6 +12,7 @@ from frappe_books.migration.model import CUSTOMER, SUPPLIER
 from frappe_books.migration.parse import money
 from frappe_books.migration.sources import csv_files, iif
 from frappe_books.migration.typemap import books_account_type
+from frappe_books.tests.accounting import root_group
 
 IIF = "\n".join(
 	[
@@ -91,6 +92,13 @@ class TestParsers(TestCase):
 
 
 class IntegrationTestMigration(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# A company made by the setup wizard has a full chart; the test site has only what tests add.
+		for root_type in ("Asset", "Liability", "Equity", "Income", "Expense"):
+			root_group(root_type)
+
 	def _migration(self, mode):
 		return frappe.get_doc(
 			{

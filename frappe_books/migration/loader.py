@@ -135,11 +135,12 @@ class Loader:
 				f"Account {account.name}: type '{account.source_type}' not recognized; filed as {root}."
 			)
 		if account_type in ("Receivable", "Payable") and not account.is_group:
-			target = default_party_account(account_type)
-			self.account_map[account.external_id] = target
-			self.link(account.external_id, "Books Account", target, "Account")
-			self.made["accounts_mapped_to_control"] += 1
-			return
+			# One receivable and one payable control ledger keeps each party's balance in one place.
+			if target := default_party_account(account_type):
+				self.account_map[account.external_id] = target
+				self.link(account.external_id, "Books Account", target, "Account")
+				self.made["accounts_mapped_to_control"] += 1
+				return
 		parent = self.account_map.get(account.parent_external_id)
 		if parent and not frappe.db.get_value("Books Account", parent, "is_group"):
 			parent = None
@@ -279,6 +280,19 @@ class Loader:
 		else:
 			self.skipped["items_matched_by_code"] += 1
 		self.link(item.external_id, "Books Item", code, "Item")
+
+	@staticmethod
+	def _default_ledger(root_type):
+		"""The company's default income or expense account, else the oldest ledger of that root type."""
+		field = "default_income_account" if root_type == "Income" else "default_expense_account"
+		account = company_value(field) or frappe.db.get_value(
+			"Books Account", {"root_type": root_type, "is_group": 0}, "name", order_by="lft asc"
+		)
+		if not account:
+			raise frappe.ValidationError(
+				f"the chart has no {root_type} account to use as this item's default"
+			)
+		return account
 
 	@staticmethod
 	def _typed(account, root_type):

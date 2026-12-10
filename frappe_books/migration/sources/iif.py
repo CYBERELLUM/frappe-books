@@ -183,7 +183,7 @@ def _transaction(data, rows, line_no):
 		kind = SALES if ttype in SALES_TYPES else PURCHASE
 		data.open_documents.append(
 			OpenDocument(
-				external_id=f"IIF:{external}",
+				external_id=f"IIF:OPEN:{external}",
 				kind=kind,
 				party_external_id=party_id(CUSTOMER if kind == SALES else SUPPLIER, head.get("NAME", "")),
 				posting_date=posting,

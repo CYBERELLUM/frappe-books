@@ -256,12 +256,12 @@ class Loader:
 	def _make_item(self, item):
 		code = (item.code or item.name).strip()[:140]
 		if not frappe.db.exists("Books Item", code):
-			income = self._typed(self.ledger(item.income_account_external_id), "Income") or company_value(
-				"default_income_account"
-			)
-			expense = self._typed(self.ledger(item.expense_account_external_id), "Expense") or company_value(
-				"default_expense_account"
-			)
+			income = self._typed(
+				self.ledger(item.income_account_external_id), "Income"
+			) or self._default_ledger("Income")
+			expense = self._typed(
+				self.ledger(item.expense_account_external_id), "Expense"
+			) or self._default_ledger("Expense")
 			frappe.get_doc(
 				{
 					"doctype": "Books Item",

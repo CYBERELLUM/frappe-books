@@ -24,12 +24,14 @@ INVITE="${INVITE:-1}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 sm() { aws secretsmanager get-secret-value --region us-east-1 --secret-id "$1" --query SecretString --output text; }
 CF_TOKEN="$(sm cloudflare/api-token | python3 -c 'import sys,json;t=sys.stdin.read();print(json.loads(t).get("token",t) if t.strip().startswith("{") else t.strip())')"
-cf() { curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" "$@"; }
+# The token is passed to curl on stdin (-K -), never on the command line.
+cf() { printf 'header = "Authorization: Bearer %s"\n' "$CF_TOKEN" | curl -fsS -K - -H "Content-Type: application/json" "$@"; }
 API=https://api.cloudflare.com/client/v4
 
 echo "== site $SITE"
-DB_ROOT="$(sm ctl/burn-books/mariadb-root)"; ADMIN_PW="$(sm ctl/burn-books/admin-password)"
-docker exec -e DB_ROOT="$DB_ROOT" -e ADMIN_PW="$ADMIN_PW" burn-books-backend-1 bash -lc "
+# Secrets go to docker by name only (-e NAME), so their values never appear in the process list.
+export DB_ROOT="$(sm ctl/burn-books/mariadb-root)" ADMIN_PW="$(sm ctl/burn-books/admin-password)"
+docker exec -e DB_ROOT -e ADMIN_PW burn-books-backend-1 bash -lc "
   cd /home/frappe/frappe-bench
   if [ ! -d sites/$SITE ]; then
     bench new-site $SITE --mariadb-user-host-login-scope='%' --db-root-username=root \
@@ -88,14 +90,15 @@ fi
 
 if [ "$INVITE" = "1" ]; then
   echo "== users and invites"
-  SES_JSON="$(sm ctl/burn-books/ses-smtp)"
+  export SES_JSON="$(sm ctl/burn-books/ses-smtp)"
   docker cp "$HERE/provision_user.py" burn-books-backend-1:/home/frappe/frappe-bench/sites/provision_user.py
   invite() {
-    docker exec -e SITE="$SITE" -e SES_JSON="$SES_JSON" -e USER_EMAIL="$1" -e FIRST="$2" -e LAST="$3" -e ROLES="$4" \
+    docker exec -e SITE="$SITE" -e SES_JSON -e USER_EMAIL="$1" -e FIRST="$2" -e LAST="$3" -e ROLES="$4" \
       burn-books-backend-1 bash -lc 'cd /home/frappe/frappe-bench/sites && ../env/bin/python provision_user.py' | grep RESULT
   }
   invite "$OWNER" "${OWNER_FIRST:-}" "${OWNER_LAST:-}" "System Manager,Books Manager"
   for u in ${USERS:-}; do invite "$u" "" "" "Books Manager"; done
   docker exec burn-books-backend-1 rm -f /home/frappe/frappe-bench/sites/provision_user.py
 fi
+unset DB_ROOT ADMIN_PW SES_JSON CF_TOKEN
 echo "ready: https://$SITE"

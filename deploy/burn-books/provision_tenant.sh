@@ -30,16 +30,18 @@ API=https://api.cloudflare.com/client/v4
 
 echo "== site $SITE"
 # Secrets go to docker by name only (-e NAME), so their values never appear in the process list.
-export DB_ROOT="$(sm ctl/burn-books/mariadb-root)" ADMIN_PW="$(sm ctl/burn-books/admin-password)"
-docker exec -e DB_ROOT -e ADMIN_PW burn-books-backend-1 bash -lc "
+DB_ROOT="$(sm ctl/burn-books/mariadb-root)"; ADMIN_PW="$(sm ctl/burn-books/admin-password)"
+export DB_ROOT ADMIN_PW
+docker cp "$HERE/new_site.py" burn-books-backend-1:/home/frappe/frappe-bench/sites/new_site.py
+docker exec -e SITE="$SITE" -e DB_ROOT -e ADMIN_PW -w /home/frappe/frappe-bench/sites burn-books-backend-1 \
+  ../env/bin/python new_site.py
+docker exec burn-books-backend-1 rm -f /home/frappe/frappe-bench/sites/new_site.py
+unset DB_ROOT ADMIN_PW
+docker exec burn-books-backend-1 bash -lc "
   cd /home/frappe/frappe-bench
-  if [ ! -d sites/$SITE ]; then
-    bench new-site $SITE --mariadb-user-host-login-scope='%' --db-root-username=root \
-      --db-root-password=\"\$DB_ROOT\" --admin-password=\"\$ADMIN_PW\" --install-app frappe_books
-  fi
   bench --site $SITE set-config host_name https://$SITE
   bench --site $SITE set-config books_tenant_company \"$COMPANY\"
-  bench --site $SITE execute frappe_books.migration.tenant.harden
+  bench --site $SITE execute frappe_books.tenant.harden
 "
 
 echo "== tunnel ingress"
@@ -90,7 +92,7 @@ fi
 
 if [ "$INVITE" = "1" ]; then
   echo "== users and invites"
-  export SES_JSON="$(sm ctl/burn-books/ses-smtp)"
+  SES_JSON="$(sm ctl/burn-books/ses-smtp)"; export SES_JSON
   docker cp "$HERE/provision_user.py" burn-books-backend-1:/home/frappe/frappe-bench/sites/provision_user.py
   invite() {
     docker exec -e SITE="$SITE" -e SES_JSON -e USER_EMAIL="$1" -e FIRST="$2" -e LAST="$3" -e ROLES="$4" \
@@ -100,5 +102,5 @@ if [ "$INVITE" = "1" ]; then
   for u in ${USERS:-}; do invite "$u" "" "" "Books Manager"; done
   docker exec burn-books-backend-1 rm -f /home/frappe/frappe-bench/sites/provision_user.py
 fi
-unset DB_ROOT ADMIN_PW SES_JSON CF_TOKEN
+unset SES_JSON CF_TOKEN
 echo "ready: https://$SITE"

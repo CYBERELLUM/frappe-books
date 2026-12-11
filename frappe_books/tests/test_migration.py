@@ -154,3 +154,47 @@ def loader_balance(account_external_id, amount):
 	from frappe_books.migration.model import Balance
 
 	return Balance(account_external_id=account_external_id, amount=Decimal(amount))
+
+
+class TestOAuthSession(TestCase):
+	"""Network failures and throttling are retried, then reported in plain words."""
+
+	def _session(self):
+		from unittest import mock
+
+		from frappe_books.migration.sources import oauth
+
+		provider = mock.Mock(label="Xero")
+		migration = mock.Mock(token_expires_at=9e12)
+		migration.get_password.return_value = "token"
+		return oauth.Session(provider, migration), oauth
+
+	def test_connection_errors_are_retried_then_succeed(self):
+		from unittest import mock
+
+		import requests
+
+		session, oauth = self._session()
+		ok = mock.Mock(status_code=200)
+		ok.json.return_value = {"ok": True}
+		with (
+			mock.patch.object(oauth.requests, "get", side_effect=[requests.ConnectionError(), ok]) as get,
+			mock.patch.object(oauth.time, "sleep"),
+		):
+			self.assertEqual(session.get("https://api.example/x"), {"ok": True})
+		self.assertEqual(get.call_count, 2)
+
+	def test_persistent_failure_raises_a_clear_message(self):
+		from unittest import mock
+
+		import requests
+
+		session, oauth = self._session()
+		with (
+			mock.patch.object(oauth.requests, "get", side_effect=requests.Timeout()),
+			mock.patch.object(oauth.time, "sleep"),
+			mock.patch.object(oauth.frappe, "throw", side_effect=RuntimeError) as throw,
+		):
+			with self.assertRaises(RuntimeError):
+				session.get("https://api.example/x")
+		self.assertIn("could not be reached", throw.call_args[0][0])

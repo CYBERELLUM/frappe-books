@@ -17,6 +17,7 @@ import frappe
 import requests
 
 TIMEOUT = 60
+NETWORK_ERRORS = (requests.ConnectionError, requests.Timeout)
 
 
 class Provider:
@@ -104,7 +105,7 @@ class Session:
 					},
 					timeout=TIMEOUT,
 				)
-			except requests.ConnectionError, requests.Timeout:
+			except NETWORK_ERRORS:
 				# Network blips are retried like rate limits; the last failure is reported below.
 				time.sleep(min(2**attempt * 2, 30))
 				continue

@@ -8,6 +8,7 @@ from the bench's sites directory:
 """
 
 import os
+import shutil
 import sys
 
 import frappe
@@ -18,13 +19,21 @@ if os.path.isdir(site):
 	print("RESULT site exists:", site)
 	sys.exit(0)
 frappe.init(site, new_site=True)
-_new_site(
-	None,
-	site,
-	db_root_username="root",
-	db_root_password=os.environ["DB_ROOT"],
-	admin_password=os.environ["ADMIN_PW"],
-	install_apps=["frappe_books"],
-	mariadb_user_host_login_scope="%",
-)
+try:
+	_new_site(
+		None,
+		site,
+		db_root_username="root",
+		db_root_password=os.environ["DB_ROOT"],
+		admin_password=os.environ["ADMIN_PW"],
+		install_apps=["frappe_books"],
+		mariadb_user_host_login_scope="%",
+	)
+except BaseException:
+	# A failed install leaves a half-made site folder that a rerun would take as done; remove it
+	# so rerunning the same command starts clean.
+	frappe.destroy()
+	shutil.rmtree(site, ignore_errors=True)
+	print("RESULT site creation failed; partial site removed:", site)
+	raise
 print("RESULT site created:", site)

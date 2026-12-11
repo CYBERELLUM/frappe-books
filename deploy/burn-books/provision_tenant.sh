@@ -14,6 +14,18 @@
 # ctl/burn-books/mariadb-root, ctl/burn-books/admin-password, ctl/burn-books/ses-smtp.
 # Idempotent: rerunning updates the Access list and resends nothing unless INVITE=1.
 set -euo pipefail
+# Any failed docker, curl or AWS step stops the run (set -e, curl -f). On the way out, say which
+# step failed, remove helper files copied into the container and drop secrets from the shell.
+# Every step is idempotent, so rerunning with the same arguments finishes a partial run.
+STEP="start"
+cleanup() {
+  rc=$?
+  docker exec burn-books-backend-1 rm -f /home/frappe/frappe-bench/sites/new_site.py \
+    /home/frappe/frappe-bench/sites/provision_user.py >/dev/null 2>&1 || true
+  unset DB_ROOT ADMIN_PW SES_JSON CF_TOKEN
+  [ "$rc" -eq 0 ] || echo "FAILED at step: $STEP (exit $rc); fix the cause and rerun the same command" >&2
+}
+trap cleanup EXIT
 : "${TENANT:?slug, lower-case letters, digits and dashes}" "${COMPANY:?}" "${OWNER:?}"
 [[ "$TENANT" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || { echo "bad TENANT slug" >&2; exit 2; }
 ZONE_NAME="${ZONE_NAME:-axiom-x.us}"
@@ -28,7 +40,7 @@ CF_TOKEN="$(sm cloudflare/api-token | python3 -c 'import sys,json;t=sys.stdin.re
 cf() { printf 'header = "Authorization: Bearer %s"\n' "$CF_TOKEN" | curl -fsS -K - -H "Content-Type: application/json" "$@"; }
 API=https://api.cloudflare.com/client/v4
 
-echo "== site $SITE"
+echo "== site $SITE"; STEP="site"
 # Secrets go to docker by name only (-e NAME), so their values never appear in the process list.
 DB_ROOT="$(sm ctl/burn-books/mariadb-root)"; ADMIN_PW="$(sm ctl/burn-books/admin-password)"
 export DB_ROOT ADMIN_PW
@@ -44,7 +56,7 @@ docker exec burn-books-backend-1 bash -lc "
   bench --site $SITE execute frappe_books.tenant.harden
 "
 
-echo "== tunnel ingress"
+echo "== tunnel ingress"; STEP="tunnel ingress"
 CFG="$(cf "$API/accounts/$ACCOUNT_ID/cfd_tunnel/$TUNNEL_ID/configurations")"
 NEW="$(CFG="$CFG" SITE="$SITE" python3 -c '
 import json, os
@@ -57,14 +69,14 @@ print(json.dumps({"config": cfg}))
 ')"
 cf -X PUT "$API/accounts/$ACCOUNT_ID/cfd_tunnel/$TUNNEL_ID/configurations" --data "$NEW" >/dev/null
 
-echo "== DNS"
+echo "== DNS"; STEP="DNS"
 ZONE_ID="$(cf "$API/zones?name=$ZONE_NAME" | python3 -c 'import sys,json;print(json.load(sys.stdin)["result"][0]["id"])')"
 EXISTING="$(cf "$API/zones/$ZONE_ID/dns_records?name=$SITE" | python3 -c 'import sys,json;r=json.load(sys.stdin)["result"];print(r[0]["id"] if r else "")')"
 RECORD="{\"type\":\"CNAME\",\"name\":\"$SITE\",\"content\":\"$TUNNEL_ID.cfargotunnel.com\",\"proxied\":true,\"comment\":\"burn-books tenant $TENANT\"}"
 if [ -n "$EXISTING" ]; then cf -X PUT "$API/zones/$ZONE_ID/dns_records/$EXISTING" --data "$RECORD" >/dev/null
 else cf -X POST "$API/zones/$ZONE_ID/dns_records" --data "$RECORD" >/dev/null; fi
 
-echo "== Access (exact emails, email code)"
+echo "== Access (exact emails, email code)"; STEP="Access"
 EMAILS="$(python3 -c 'import json,sys;print(json.dumps([{"email":{"email":e.strip().lower()}} for e in sys.argv[1:] if e.strip()]))' "$OWNER" ${USERS:-})"
 OTP_IDP="$(cf "$API/accounts/$ACCOUNT_ID/access/identity_providers" | python3 -c 'import sys,json;print(next(i["id"] for i in json.load(sys.stdin)["result"] if i["type"]=="onetimepin"))')"
 APP_ID="$(cf "$API/accounts/$ACCOUNT_ID/access/apps?domain=$SITE" | python3 -c "import sys,json;r=[a for a in json.load(sys.stdin)['result'] if a.get('domain')=='$SITE'];print(r[0]['id'] if r else '')")"
@@ -91,7 +103,7 @@ else
 fi
 
 if [ "$INVITE" = "1" ]; then
-  echo "== users and invites"
+  echo "== users and invites"; STEP="users and invites"
   SES_JSON="$(sm ctl/burn-books/ses-smtp)"; export SES_JSON
   docker cp "$HERE/provision_user.py" burn-books-backend-1:/home/frappe/frappe-bench/sites/provision_user.py
   invite() {

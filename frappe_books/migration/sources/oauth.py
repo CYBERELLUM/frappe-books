@@ -93,16 +93,21 @@ class Session:
 
 	def get(self, url: str, params: dict | None = None, headers: dict | None = None) -> dict:
 		for attempt in range(5):
-			r = requests.get(
-				url,
-				params=params,
-				headers={
-					"Authorization": f"Bearer {self._access_token()}",
-					"Accept": "application/json",
-					**(headers or {}),
-				},
-				timeout=TIMEOUT,
-			)
+			try:
+				r = requests.get(
+					url,
+					params=params,
+					headers={
+						"Authorization": f"Bearer {self._access_token()}",
+						"Accept": "application/json",
+						**(headers or {}),
+					},
+					timeout=TIMEOUT,
+				)
+			except requests.ConnectionError, requests.Timeout:
+				# Network blips are retried like rate limits; the last failure is reported below.
+				time.sleep(min(2**attempt * 2, 30))
+				continue
 			if r.status_code == 429 or r.status_code >= 500:
 				time.sleep(min(2**attempt * 2, 30))
 				continue
@@ -114,7 +119,9 @@ class Session:
 					f"{self.provider.label} {url.rsplit('/', 1)[-1]} failed ({r.status_code}): {r.text[:300]}"
 				)
 			return r.json()
-		frappe.throw(f"{self.provider.label} kept refusing requests (rate limited); try the run again later.")
+		frappe.throw(
+			f"{self.provider.label} could not be reached or kept refusing requests; try the run again later."
+		)
 
 
 def save_tokens(migration, token: dict):

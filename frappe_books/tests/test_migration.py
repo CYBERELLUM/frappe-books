@@ -198,3 +198,23 @@ class TestOAuthSession(TestCase):
 			with self.assertRaises(RuntimeError):
 				session.get("https://api.example/x")
 		self.assertIn("could not be reached", throw.call_args[0][0])
+
+	def test_sign_in_network_failure_raises_a_clear_message(self):
+		from unittest import mock
+
+		import requests
+
+		from frappe_books.migration.sources import oauth
+
+		provider = oauth.Provider()
+		provider.label, provider.token_url = "Xero", "https://identity.example/token"
+		with (
+			mock.patch.object(
+				oauth.Provider, "config", return_value={"client_id": "a", "client_secret": "b"}
+			),
+			mock.patch.object(oauth.requests, "post", side_effect=requests.ConnectionError()),
+			mock.patch.object(oauth.frappe, "throw", side_effect=RuntimeError) as throw,
+		):
+			with self.assertRaises(RuntimeError):
+				provider.exchange("code", "https://books.example/cb")
+		self.assertIn("could not be reached", throw.call_args[0][0])

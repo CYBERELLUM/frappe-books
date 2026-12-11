@@ -63,9 +63,14 @@ class Provider:
 			auth = (cfg["client_id"], cfg["client_secret"])
 		else:
 			form = {**form, "client_id": cfg["client_id"], "client_secret": cfg["client_secret"]}
-		r = requests.post(
-			self.token_url, data=form, auth=auth, headers={"Accept": "application/json"}, timeout=TIMEOUT
-		)
+		try:
+			r = requests.post(
+				self.token_url, data=form, auth=auth, headers={"Accept": "application/json"}, timeout=TIMEOUT
+			)
+		except NETWORK_ERRORS as e:
+			frappe.throw(
+				f"{self.label} sign-in could not be reached ({type(e).__name__}); try again in a minute."
+			)
 		if r.status_code >= 400:
 			frappe.throw(f"{self.label} sign-in failed ({r.status_code}): {r.text[:300]}")
 		token = r.json()

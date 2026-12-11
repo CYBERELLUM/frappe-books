@@ -35,7 +35,14 @@ def main():
 
 		errors: list[str] = []
 		setup = bool(frappe.db.get_single_value("Books Accounting Settings", "setup_complete"))
-		currency = frappe.db.get_value("Books Company", {}, "default_currency") if setup else None
+		# default_currency is a virtual field (no table column), so read it from the document.
+		currency = None
+		if setup and (company := frappe.db.get_value("Books Company", {}, "name")):
+			currency = call(
+				errors,
+				"currency",
+				lambda: frappe.get_cached_doc("Books Company", company).get("default_currency"),
+			)
 		pnl = cash = sales = purchases = balances = None
 		top = []
 		if setup:

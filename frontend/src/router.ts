@@ -122,6 +122,16 @@ const routes: RouteRecordRaw[] = [
     component: ImportWizard,
   },
   {
+    // "Migrate from" QuickBooks, Xero, Zoho Books, FreshBooks, Wave, Sage or CSV lives in Desk.
+    path: '/migrate',
+    name: 'Migrate From',
+    component: ImportWizard,
+    beforeEnter: () => {
+      window.location.assign('/app/books-migration/new');
+      return false;
+    },
+  },
+  {
     path: '/template-builder/:name',
     name: 'Template Builder',
     meta: { sidebarPath: '/list/PrintFormat', desktopOnly: true },

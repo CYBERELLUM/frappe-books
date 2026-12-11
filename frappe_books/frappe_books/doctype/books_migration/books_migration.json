@@ -1,0 +1,211 @@
+{
+ "actions": [],
+ "autoname": "format:MIG-{#####}",
+ "creation": "2026-12-08 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "intro",
+  "source",
+  "mode",
+  "cutover_date",
+  "column_break_a",
+  "status",
+  "summary",
+  "connection_section",
+  "region",
+  "accounting_method",
+  "external_company_name",
+  "external_company_id",
+  "access_token",
+  "refresh_token",
+  "token_expires_at",
+  "oauth_state",
+  "file_section",
+  "import_file",
+  "csv_kind",
+  "csv_party_kind",
+  "report_section",
+  "last_report"
+ ],
+ "fields": [
+  {
+   "fieldname": "intro",
+   "fieldtype": "HTML",
+   "options": "<p><b>Move your books here from another system.</b> Pick where you're coming from, choose what to bring, then Preview to see exactly what will be made before anything is saved.</p>"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Migrate from",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "\nQuickBooks Online\nQuickBooks Desktop (IIF file)\nXero\nZoho Books\nFreshBooks\nWave, Sage or other CSV"
+  },
+  {
+   "fieldname": "mode",
+   "fieldtype": "Select",
+   "label": "What to bring",
+   "reqd": 1,
+   "default": "Opening balances",
+   "in_list_view": 1,
+   "options": "Opening balances\nFull history\nLists only",
+   "description": "Opening balances: accounts, customers, suppliers, items, balances on the day before the cutover date and every unpaid invoice and bill. Full history: every past transaction as a journal entry (files only). Lists only: accounts, customers, suppliers and items."
+  },
+  {
+   "fieldname": "cutover_date",
+   "fieldtype": "Date",
+   "label": "Start date in Burn Books",
+   "reqd": 1,
+   "description": "Balances are brought over as of the day before this date."
+  },
+  {
+   "fieldname": "column_break_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "default": "Draft",
+   "in_list_view": 1,
+   "options": "Draft\nConnected\nPreviewed\nRunning\nCompleted\nCompleted with errors\nFailed"
+  },
+  {
+   "fieldname": "summary",
+   "fieldtype": "Small Text",
+   "label": "Summary",
+   "read_only": 1
+  },
+  {
+   "fieldname": "connection_section",
+   "fieldtype": "Section Break",
+   "label": "Connection",
+   "depends_on": "eval:['QuickBooks Online','Xero','Zoho Books','FreshBooks'].includes(doc.source)"
+  },
+  {
+   "fieldname": "region",
+   "fieldtype": "Select",
+   "label": "Zoho data center",
+   "default": "com",
+   "depends_on": "eval:doc.source=='Zoho Books'",
+   "options": "com\neu\nin\ncom.au\njp\nca\nsa"
+  },
+  {
+   "fieldname": "accounting_method",
+   "fieldtype": "Select",
+   "label": "Accounting method",
+   "default": "Accrual",
+   "depends_on": "eval:doc.source=='QuickBooks Online'",
+   "options": "Accrual\nCash"
+  },
+  {
+   "fieldname": "external_company_name",
+   "fieldtype": "Data",
+   "label": "Connected company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "external_company_id",
+   "fieldtype": "Data",
+   "label": "Company ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "access_token",
+   "fieldtype": "Password",
+   "label": "Access token",
+   "hidden": 1,
+   "length": 4000
+  },
+  {
+   "fieldname": "refresh_token",
+   "fieldtype": "Password",
+   "label": "Refresh token",
+   "hidden": 1,
+   "length": 4000
+  },
+  {
+   "fieldname": "token_expires_at",
+   "fieldtype": "Float",
+   "label": "Token expires at",
+   "hidden": 1
+  },
+  {
+   "fieldname": "oauth_state",
+   "fieldtype": "Data",
+   "label": "OAuth state",
+   "hidden": 1
+  },
+  {
+   "fieldname": "file_section",
+   "fieldtype": "Section Break",
+   "label": "Files"
+  },
+  {
+   "fieldname": "import_file",
+   "fieldtype": "Attach",
+   "label": "Export file",
+   "description": "QuickBooks Desktop: the .IIF export. CSV sources: one CSV or a .zip of CSVs (chart of accounts, customers, vendors, items, trial balance, open invoices, open bills, transactions). FreshBooks: optional Trial Balance CSV for opening balances."
+  },
+  {
+   "fieldname": "csv_kind",
+   "fieldtype": "Select",
+   "label": "This CSV is",
+   "depends_on": "eval:doc.source=='Wave, Sage or other CSV'",
+   "options": "\nDetect automatically\naccounts\nparties\nitems\ntrial_balance\nopen_invoices\njournal",
+   "description": "Leave on Detect automatically unless Preview says the columns were not recognized."
+  },
+  {
+   "fieldname": "csv_party_kind",
+   "fieldtype": "Select",
+   "label": "Names in this CSV are",
+   "depends_on": "eval:doc.source=='Wave, Sage or other CSV'",
+   "options": "\ncustomer\nsupplier"
+  },
+  {
+   "fieldname": "report_section",
+   "fieldtype": "Section Break",
+   "label": "Last result"
+  },
+  {
+   "fieldname": "last_report",
+   "fieldtype": "Code",
+   "label": "Report",
+   "read_only": 1,
+   "options": "JSON"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-08 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Frappe Books",
+ "name": "Books Migration",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1,
+   "export": 1,
+   "role": "System Manager"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1,
+   "export": 1,
+   "role": "Books Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "title_field": "source"
+}

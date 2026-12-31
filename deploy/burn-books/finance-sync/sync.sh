@@ -23,8 +23,16 @@ TS="$(date +%s)"
 SIG="$(aws kms sign --region us-east-1 --key-id "$KEY_ARN" --message "fileb://$WORK/digest.bin" \
   --message-type DIGEST --signing-algorithm ECDSA_SHA_256 --query Signature --output text)"
 
+# ML-DSA-65 alongside P-256 once PQ_KEY_ARN is set (the ingest checks both when its public key is pinned)
+PQ=()
+if [ -n "${PQ_KEY_ARN:-}" ]; then
+  printf 'ctl-finance-v2\n%s\n%s' "$TS" "$(openssl dgst -sha384 -r "$WORK/body.json" | cut -d' ' -f1)" > "$WORK/pq.msg"
+  PQ=(-H "x-ctl-signature-pq: $(aws kms sign --region us-east-1 --key-id "$PQ_KEY_ARN" --message "fileb://$WORK/pq.msg" \
+    --message-type RAW --signing-algorithm ML_DSA_SHAKE_256 --query Signature --output text)")
+fi
+
 CODE="$(curl -sS -o "$WORK/resp.txt" -w '%{http_code}' -X POST "$INGEST_URL" \
-  -H 'content-type: application/json' -H "x-ctl-timestamp: $TS" -H "x-ctl-signature: $SIG" \
+  -H 'content-type: application/json' -H "x-ctl-timestamp: $TS" -H "x-ctl-signature: $SIG" "${PQ[@]}" \
   --data-binary "@$WORK/body.json")"
 echo "ingest $CODE $(head -c 200 "$WORK/resp.txt")"
 [ "${CODE:0:1}" = "2" ] || exit 1
